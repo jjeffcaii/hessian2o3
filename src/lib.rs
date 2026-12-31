@@ -19,7 +19,6 @@ pub mod cachestr {
     include!(concat!(env!("OUT_DIR"), "/cachestr.rs"));
 }
 
-
 pub mod codec;
 pub mod date;
 pub mod de;
@@ -75,6 +74,31 @@ mod tests {
         assert!(!buf.is_empty());
 
         info!("result: {}", hex::encode(&buf));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_deserialize() -> Result<()> {
+        init();
+
+        // 这里预期对应 java 中应该是 Object[2], 每个元素为 Map<String,List>
+        let b = {
+            let s = "72075b6f626a6563744d176a6176612e7574696c2e4c696e6b6564486173684d61700568656c6c6f7904727573745a4d910c636f6e74656e742d7479706579106170706c69636174696f6e2f6a736f6e5a";
+            hex::decode(s).unwrap()
+        };
+
+        let v = get_value_from_slice(&b)?;
+        assert_eq!(v[0]["hello"][0], value::Value::from("rust"));
+        assert_eq!(
+            v[1]["content-type"][0],
+            value::Value::from("application/json")
+        );
+        assert!(
+            matches!(&v[1], value::Value::Map(m) if m.class() == Some("java.util.LinkedHashMap"))
+        );
+
+        info!("result: {}", &v);
 
         Ok(())
     }

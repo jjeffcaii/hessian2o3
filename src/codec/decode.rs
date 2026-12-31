@@ -338,13 +338,37 @@ where
         }
     }
 
+    fn read_type(&mut self) -> Result<Cachestr> {
+        match self.peek()?.family() {
+            HeaderFamily::String => {
+                let name = Cachestr::from(self.read_string()?);
+                self.ctx
+                    .get_or_insert_default()
+                    .type_refs
+                    .push(name.clone());
+                Ok(name)
+            }
+            HeaderFamily::Int => {
+                let index = self.read_i32()?;
+                self.ctx
+                    .as_ref()
+                    .and_then(|ctx| ctx.type_refs.get(index as usize))
+                    .cloned()
+                    .ok_or_else(|| Error::custom(format!("invalid type reference: {index}")))
+            }
+            other => Err(Error::custom(format!(
+                "expected type name or reference, got {other}"
+            ))),
+        }
+    }
+
     #[inline]
     pub(crate) fn begin_map(&mut self) -> Result<Option<Cachestr>> {
         match self.peek()? {
             Header::BeginTypedMap => {
                 self.consume(1);
 
-                let class = Cachestr::from(self.read_string()?);
+                let class = self.read_type()?;
 
                 trace!("begin typed_map: {}", class.as_ref());
 
@@ -368,7 +392,7 @@ where
             Header::BeginTypedList0(n) => {
                 self.consume(1);
                 let length = (n - BC_LIST_DIRECT) as usize;
-                let class = Cachestr::from(self.read_string()?);
+                let class = self.read_type()?;
 
                 trace!(
                     "begin typed_list0: class={}, length={}",
@@ -388,7 +412,7 @@ where
             }
             Header::BeginTypedList => {
                 self.consume(1);
-                let class = Cachestr::from(self.read_string()?);
+                let class = self.read_type()?;
                 let length = self.read_i32()? as usize;
 
                 trace!(
@@ -409,7 +433,7 @@ where
             }
             Header::BeginTypedListVariable => {
                 self.consume(1);
-                let class = Cachestr::from(self.read_string()?);
+                let class = self.read_type()?;
 
                 trace!("begin typed_list_variable: class={}", class.as_ref());
 
@@ -938,6 +962,26 @@ mod tests {
 
     fn init() {
         pretty_env_logger::try_init_timed().ok();
+    }
+
+    #[test]
+    fn test_list_type_references() -> Result<()> {
+        // Class definitions have their own index space. List type 0 is "L".
+        let mut reader = Decoder::new(&b"C\x01A\x90p\x01Lp\x90V\x90\x90U\x90Z"[..]);
+        assert_eq!(reader.read_class()?, 0);
+        for length in [Some(0), Some(0), Some(0), None] {
+            assert_eq!(reader.begin_list()?, (Some(Cachestr::from("L")), length));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_invalid_type_references() {
+        for index in [0x8f, 0x90] {
+            let bytes = [b'M', index];
+            let err = Decoder::new(&bytes[..]).begin_map().unwrap_err();
+            assert!(err.to_string().contains("invalid type reference"));
+        }
     }
 
     #[test]

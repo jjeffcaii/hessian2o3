@@ -14,6 +14,7 @@ pub type Fields = SmallVec<[Cachestr; 16]>;
 
 #[derive(Debug, Default)]
 pub struct Context {
+    type_refs: Vec<Cachestr>,
     pub(crate) class_refs: IndexMap<Cachestr, Fields>, // (class,fields)
 }
 
